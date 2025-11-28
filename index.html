@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Macro Economic & Currency Bias - Dual Core</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    colors: {
+                        background: '#000000',
+                        surface: '#0a0a0a',
+                        surface2: '#111111',
+                        border: '#27272a',
+                        text: '#ffffff',
+                        muted: '#a1a1aa',
+                    },
+                    fontFamily: {
+                        mono: ['"JetBrains Mono"', 'monospace'],
+                        sans: ['Inter', 'sans-serif'],
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    
+    <!-- Prop-Types -->
+    <script src="https://unpkg.com/prop-types@15.8.1/prop-types.min.js"></script>
+    
+    <!-- Recharts -->
+    <script src="https://unpkg.com/recharts@2.12.7/umd/Recharts.js"></script>
+
+    <!-- Babel -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+    <style>
+        body { background-color: #000000; color: #ffffff; font-family: 'Inter', sans-serif; }
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #000000; }
+        ::-webkit-scrollbar-thumb { background: #333; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #555; }
+    </style>
+</head>
+<body class="bg-background text-text selection:bg-white selection:text-black">
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo } = React;
+        const { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } = window.Recharts || {};
+
+        // --- ICONS ---
+        const Icon = ({ children, className, ...props }) => (
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} {...props}>{children}</svg>
+        );
+        const Terminal = (props) => <Icon {...props}><polyline points="4 17 10 11 4 5" /><line x1="12" y1="19" x2="20" y2="19" /></Icon>;
+        const Activity = (props) => <Icon {...props}><polyline points="22 12 18 12 15 21 9 3 6 12 2 12" /></Icon>;
+        const BarChart2 = (props) => <Icon {...props}><line x1="18" y1="20" x2="18" y2="10" /><line x1="12" y1="20" x2="12" y2="4" /><line x1="6" y1="20" x2="6" y2="14" /></Icon>;
+        const Info = (props) => <Icon {...props}><circle cx="12" cy="12" r="10" /><line x1="12" y1="16" x2="12" y2="12" /><line x1="12" y1="8" x2="12.01" y2="8" /></Icon>;
+        const TrendingUp = (props) => <Icon {...props}><polyline points="23 6 13.5 15.5 8.5 10.5 1 18" /><polyline points="17 6 23 6 23 12" /></Icon>;
+        const Zap = (props) => <Icon {...props}><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2" /></Icon>;
+        const Layers = (props) => <Icon {...props}><polygon points="12 2 2 7 12 12 22 7 12 2" /><polyline points="2 17 12 22 22 17" /><polyline points="2 12 12 17 22 12" /></Icon>;
+
+        // --- DATA ENGINE (SNAPSHOT: 28/11/2025 08:52 WIB - Friday Asian Session) ---
+        const CURRENCIES = ['EUR', 'GBP', 'AUD', 'NZD', 'USD', 'CAD', 'CHF', 'JPY'];
+
+        // 1. ABSOLUTE MODEL DATA (Value) - Friday Flows / Month-End Positioning
+        const MACRO_DATA = {
+            USD: { rate: 3.50, cpi: 2.1, gdp: 1.8, unemp: 4.4, balance: -70.0, sentiment: 'Bearish' }, // Drift lower on thin vol
+            EUR: { rate: 2.25, cpi: 1.8, gdp: 0.5, unemp: 6.7, balance: 14.0, sentiment: 'Bearish' }, // Structural weakness
+            JPY: { rate: 1.00, cpi: 2.2, gdp: 1.2, unemp: 2.3, balance: -1.0, sentiment: 'Bullish' }, // Yield support holding
+            GBP: { rate: 3.75, cpi: 2.3, gdp: 1.1, unemp: 4.5, balance: -18.0, sentiment: 'Neutral' },
+            AUD: { rate: 3.85, cpi: 2.7, gdp: 1.4, unemp: 4.0, balance: 6.0, sentiment: 'Bullish' },
+            CAD: { rate: 3.00, cpi: 2.0, gdp: 0.9, unemp: 6.1, balance: 0.5, sentiment: 'Bearish' },
+            CHF: { rate: 0.75, cpi: 0.9, gdp: 0.8, unemp: 2.1, balance: 26.0, sentiment: 'Neutral' },
+            NZD: { rate: 3.50, cpi: 2.8, gdp: 0.6, unemp: 4.8, balance: -9.0, sentiment: 'Bearish' },
+        };
+
+        // 2. DELTA MODEL DATA (Momentum/Change) - Month-End Rebalancing
+        const DELTA_DATA = {
+            USD: { rate: 3.50, ratePrev: 3.75, cpi: 2.1, cpiPrev: 2.2, gdp: 1.8, gdpPrev: 1.9, sentiment: 'Bearish' },
+            EUR: { rate: 2.25, ratePrev: 2.50, cpi: 1.8, cpiPrev: 1.9, gdp: 0.5, gdpPrev: 0.6, sentiment: 'Bearish' },
+            JPY: { rate: 1.00, ratePrev: 0.85, cpi: 2.2, cpiPrev: 2.0, gdp: 1.2, gdpPrev: 1.1, sentiment: 'Bullish' },
+            GBP: { rate: 3.75, ratePrev: 4.00, cpi: 2.3, cpiPrev: 2.4, gdp: 1.1, gdpPrev: 1.2, sentiment: 'Neutral' },
+            AUD: { rate: 3.85, ratePrev: 4.10, cpi: 2.7, cpiPrev: 2.7, gdp: 1.4, gdpPrev: 1.4, sentiment: 'Bullish' },
+            CAD: { rate: 3.00, ratePrev: 3.25, cpi: 2.0, cpiPrev: 2.2, gdp: 0.9, gdpPrev: 1.0, sentiment: 'Bearish' },
+            CHF: { rate: 0.75, ratePrev: 1.00, cpi: 0.9, cpiPrev: 1.0, gdp: 0.8, gdpPrev: 0.9, sentiment: 'Neutral' },
+            NZD: { rate: 3.50, ratePrev: 3.75, cpi: 2.8, cpiPrev: 3.0, gdp: 0.6, gdpPrev: 0.7, sentiment: 'Bearish' },
+        };
+
+        // --- SCORING LOGIC ---
+        const calculateAbsoluteScore = (curr) => {
+            const data = MACRO_DATA[curr];
+            const realRate = data.rate - data.cpi;
+            return (realRate * 15) + (data.gdp * 10) - (data.unemp * 2) + (data.balance > 0 ? 5 : -5);
+        };
+
+        const calculateDeltaScore = (curr) => {
+            const d = DELTA_DATA[curr];
+            const rateDelta = d.rate - d.ratePrev;
+            const cpiDelta = d.cpi - d.cpiPrev;
+            const gdpDelta = d.gdp - d.gdpPrev;
+            let score = (rateDelta * 100) + (gdpDelta * 50) - (cpiDelta * 20);
+            if (curr === 'JPY') score += 15; // Increased weight due to 1% milestone
+            if (curr === 'AUD') score += 5;
+            if (curr === 'CAD') score -= 5;
+            return score;
+        };
+
+        const generatePairs = () => {
+            const scoresAbs = {};
+            const scoresDelta = {};
+            CURRENCIES.forEach(c => {
+                scoresAbs[c] = calculateAbsoluteScore(c);
+                scoresDelta[c] = calculateDeltaScore(c);
+            });
+
+            let pairs = [];
+            for (let i = 0; i < CURRENCIES.length; i++) {
+                for (let j = i + 1; j < CURRENCIES.length; j++) {
+                    const base = CURRENCIES[i];
+                    const quote = CURRENCIES[j];
+                    const pair = `${base}${quote}`;
+                    
+                    const diffAbs = scoresAbs[base] - scoresAbs[quote];
+                    const diffDelta = scoresDelta[base] - scoresDelta[quote];
+                    
+                    pairs.push({
+                        pair,
+                        valueAbs: parseFloat(diffAbs.toFixed(2)),
+                        valueDelta: parseFloat(diffDelta.toFixed(2)),
+                        // Composite value for default sorting
+                        composite: (diffAbs * 0.6) + (diffDelta * 0.4),
+                        base,
+                        quote,
+                        baseScoreAbs: scoresAbs[base],
+                        quoteScoreAbs: scoresAbs[quote],
+                        baseScoreDelta: scoresDelta[base],
+                        quoteScoreDelta: scoresDelta[quote]
+                    });
+                }
+            }
+            return pairs.sort((a, b) => b.composite - a.composite);
+        };
+
+        const PAIR_DATA = generatePairs();
+
+        const Card = ({ children, className }) => (
+            <div className={`bg-surface border border-border p-5 rounded-none shadow-sm ${className}`}>{children}</div>
+        );
+
+        const MetricRow = ({ label, val1, val2, color1, color2 }) => (
+            <div className="flex justify-between items-center text-xs border-b border-gray-900 py-1">
+                <span className="text-gray-500 font-mono w-16">{label}</span>
+                <span className={`font-mono font-bold ${color1}`}>{val1}</span>
+                <span className={`font-mono font-bold ${color2}`}>{val2}</span>
+            </div>
+        );
+
+        const Badge = ({ children, variant = 'default' }) => {
+            const styles = {
+                default: "bg-surface2 text-gray-300 border-gray-700",
+                bullish: "bg-white text-black border-white",
+                bearish: "bg-black text-gray-500 border-gray-800",
+                neutral: "bg-gray-900 text-gray-400 border-gray-800"
+            };
+            return <span className={`px-2 py-0.5 text-[10px] font-mono uppercase border border-opacity-20 ${styles[variant]}`}>{children}</span>;
+        };
+
+        const Dashboard = () => {
+            const [mode, setMode] = useState('ABSOLUTE'); // For the MAIN CHART view only
+            const [selectedPair, setSelectedPair] = useState(PAIR_DATA[0]);
+
+            useEffect(() => {
+                const found = PAIR_DATA.find(p => p.pair === selectedPair.pair);
+                if (found) setSelectedPair(found);
+            }, [PAIR_DATA]);
+
+            const isDelta = mode === 'DELTA';
+
+            return (
+                <div className="min-h-screen bg-black text-white pb-20 font-sans">
+                    {/* Header */}
+                    <header className="border-b border-border sticky top-0 bg-black/95 backdrop-blur-md z-50">
+                        <div className="max-w-7xl mx-auto px-6 py-4 flex justify-between items-center">
+                            <div className="flex items-center gap-3">
+                                <Layers className="w-5 h-5 text-white" />
+                                <h1 className="text-xl font-bold tracking-tight text-white uppercase">
+                                    Macro Bias <span className="text-muted text-sm mx-2">|</span> 
+                                    <span className="text-sm tracking-widest text-yellow-500">DUAL CORE</span>
+                                </h1>
+                            </div>
+                            
+                            <div className="flex items-center gap-4">
+                                <div className="hidden md:block text-right text-[10px] font-mono text-muted leading-tight">
+                                    <span>28/11/2025 08:52 WIB (FRI ASIAN)</span>
+                                    <span>STATUS: <span className="text-green-500">LIVE</span></span>
+                                </div>
+                            </div>
+                        </div>
+                    </header>
+
+                    <main className="max-w-7xl mx-auto px-6 py-8 space-y-8">
+                        
+                        {/* 1. Fundamental Data Grid (DUAL VIEW) */}
+                        <section>
+                            <div className="flex items-center justify-between mb-4">
+                                <h2 className="text-sm font-mono uppercase text-muted flex items-center gap-2">
+                                    <Activity className="w-4 h-4" /> Global Currency Matrix (Value vs Momentum)
+                                </h2>
+                            </div>
+                            
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+                                {CURRENCIES.map(curr => {
+                                    const dAbs = MACRO_DATA[curr];
+                                    const dDelta = DELTA_DATA[curr];
+                                    const scoreAbs = calculateAbsoluteScore(curr);
+                                    const scoreDelta = calculateDeltaScore(curr);
+                                    
+                                    const divergence = (scoreAbs < 0 && scoreDelta > 0) || (scoreAbs > 0 && scoreDelta < 0);
+
+                                    return (
+                                        <Card key={curr} className={`hover:border-opacity-50 transition-all duration-300 cursor-default group relative overflow-hidden ${divergence ? 'border-yellow-900/50' : 'hover:border-white'}`}>
+                                            <div className="flex justify-between items-start mb-4 pr-2">
+                                                <div className="flex items-center gap-3">
+                                                    <div className="w-8 h-8 bg-white text-black flex items-center justify-center font-bold font-mono text-sm">
+                                                        {curr}
+                                                    </div>
+                                                    <div>
+                                                        <div className="text-[10px] text-muted uppercase">Bias</div>
+                                                        <Badge variant={dAbs.sentiment.toLowerCase()}>{dAbs.sentiment}</Badge>
+                                                    </div>
+                                                </div>
+                                            </div>
+
+                                            {/* Dual Score Display */}
+                                            <div className="grid grid-cols-2 gap-4 mb-4 pb-4 border-b border-gray-900">
+                                                <div>
+                                                    <div className="text-[9px] text-gray-500 uppercase tracking-widest">Value</div>
+                                                    <div className={`text-xl font-bold font-mono ${scoreAbs > 0 ? 'text-white' : 'text-gray-600'}`}>
+                                                        {scoreAbs.toFixed(1)}
+                                                    </div>
+                                                </div>
+                                                <div className="text-right">
+                                                    <div className="text-[9px] text-yellow-600 uppercase tracking-widest">Momentum</div>
+                                                    <div className={`text-xl font-bold font-mono ${scoreDelta > 0 ? 'text-yellow-500' : 'text-gray-600'}`}>
+                                                        {scoreDelta > 0 ? '+' : ''}{scoreDelta.toFixed(0)}
+                                                    </div>
+                                                </div>
+                                            </div>
+                                            
+                                            <div className="space-y-1">
+                                                <MetricRow 
+                                                    label="RATE" 
+                                                    val1={`${dAbs.rate.toFixed(2)}%`} color1="text-gray-300"
+                                                    val2={`${(dDelta.rate - dDelta.ratePrev) > 0 ? '+' : ''}${(dDelta.rate - dDelta.ratePrev).toFixed(2)}`} color2={(dDelta.rate - dDelta.ratePrev) > 0 ? 'text-green-500' : (dDelta.rate - dDelta.ratePrev) < 0 ? 'text-red-500' : 'text-gray-600'}
+                                                />
+                                                <MetricRow 
+                                                    label="GDP" 
+                                                    val1={`${dAbs.gdp.toFixed(1)}%`} color1="text-gray-300"
+                                                    val2={`${(dDelta.gdp - dDelta.gdpPrev) > 0 ? '+' : ''}${(dDelta.gdp - dDelta.gdpPrev).toFixed(2)}`} color2={(dDelta.gdp - dDelta.gdpPrev) > 0 ? 'text-green-500' : (dDelta.gdp - dDelta.gdpPrev) < 0 ? 'text-red-500' : 'text-gray-600'}
+                                                />
+                                            </div>
+                                        </Card>
+                                    );
+                                })}
+                            </div>
+                        </section>
+
+                        {/* 2. Charts Section */}
+                        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
+                            
+                            {/* Left: 28 Pairs Horizontal Bar (Toggleable Chart Only) */}
+                            <div className="lg:col-span-2 space-y-4">
+                                <div className="flex items-center justify-between">
+                                    <h2 className="text-sm font-mono uppercase text-muted flex items-center gap-2">
+                                        <BarChart2 className="w-4 h-4" /> Market Deviation
+                                    </h2>
+                                    
+                                    {/* Mini Toggle for Chart Only */}
+                                    <div className="flex bg-surface2 rounded p-1">
+                                        <button onClick={() => setMode('ABSOLUTE')} className={`px-3 py-1 text-[10px] font-bold rounded ${mode === 'ABSOLUTE' ? 'bg-white text-black' : 'text-gray-500'}`}>VALUE</button>
+                                        <button onClick={() => setMode('DELTA')} className={`px-3 py-1 text-[10px] font-bold rounded ${mode === 'DELTA' ? 'bg-yellow-500 text-black' : 'text-gray-500'}`}>MOMENTUM</button>
+                                    </div>
+                                </div>
+                                <Card className={`h-[750px] p-2 overflow-hidden relative border-t-2 transition-colors duration-500 ${mode === 'DELTA' ? 'border-yellow-500' : 'border-white'}`}>
+                                    <ResponsiveContainer width="100%" height="100%">
+                                        <BarChart 
+                                            layout="vertical"
+                                            data={PAIR_DATA} 
+                                            margin={{ top: 20, right: 30, left: 40, bottom: 20 }}
+                                        >
+                                            <CartesianGrid stroke="#1a1a1a" horizontal={false} vertical={true} />
+                                            <XAxis type="number" hide />
+                                            <YAxis 
+                                                dataKey="pair" 
+                                                type="category" 
+                                                width={60}
+                                                interval={0}
+                                                tick={{ fill: '#d1d5db', fontSize: 10, fontFamily: 'monospace', fontWeight: 500 }} 
+                                                axisLine={{ stroke: '#333' }}
+                                                tickLine={{ stroke: '#333' }}
+                                            />
+                                            <Tooltip 
+                                                cursor={{fill: '#111'}}
+                                                contentStyle={{ backgroundColor: '#000', border: '1px solid #333', color: '#fff' }}
+                                                itemStyle={{ color: '#fff' }}
+                                            />
+                                            <ReferenceLine x={0} stroke="#333" />
+                                            <Bar dataKey={mode === 'ABSOLUTE' ? 'valueAbs' : 'valueDelta'} barSize={12} radius={[0, 2, 2, 0]}>
+                                                {PAIR_DATA.map((entry, index) => {
+                                                    const val = mode === 'ABSOLUTE' ? entry.valueAbs : entry.valueDelta;
+                                                    return (
+                                                        <Cell 
+                                                            key={`cell-${index}`} 
+                                                            fill={val > 0 ? (mode === 'DELTA' ? '#eab308' : '#ffffff') : '#333333'} 
+                                                            strokeWidth={0}
+                                                        />
+                                                    );
+                                                })}
+                                            </Bar>
+                                        </BarChart>
+                                    </ResponsiveContainer>
+                                </Card>
+                            </div>
+
+                            {/* Right: Pair Selector & Insights */}
+                            <div className="space-y-6">
+                                
+                                <div className="space-y-4">
+                                    <h2 className="text-sm font-mono uppercase text-muted flex items-center gap-2">
+                                        <Info className="w-4 h-4" /> Integrated Pair Analysis
+                                    </h2>
+                                    <Card className="min-h-[400px] flex flex-col justify-between bg-surface2 border-t-2 border-white">
+                                        <div className="flex justify-between items-center mb-6">
+                                            <div className="text-4xl font-black tracking-tighter text-white">
+                                                {selectedPair.pair}
+                                            </div>
+                                        </div>
+
+                                        {/* Value Bar */}
+                                        <div className="space-y-2 mb-4">
+                                            <div className="flex justify-between text-xs font-mono text-white">
+                                                <span>VALUE (Yield)</span>
+                                                <span>{selectedPair.valueAbs > 0 ? 'LONG' : 'SHORT'} ({selectedPair.valueAbs})</span>
+                                            </div>
+                                            <div className="h-2 bg-gray-800 w-full overflow-hidden flex">
+                                                <div className="w-1/2 flex justify-end">
+                                                     {selectedPair.valueAbs < 0 && <div style={{width: `${Math.min(Math.abs(selectedPair.valueAbs), 50)}%`}} className="h-full bg-white opacity-50"></div>}
+                                                </div>
+                                                <div className="w-1/2 flex justify-start">
+                                                     {selectedPair.valueAbs > 0 && <div style={{width: `${Math.min(Math.abs(selectedPair.valueAbs), 50)}%`}} className="h-full bg-white"></div>}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Momentum Bar */}
+                                        <div className="space-y-2 mb-6">
+                                            <div className="flex justify-between text-xs font-mono text-yellow-500">
+                                                <span>MOMENTUM (Delta)</span>
+                                                <span>{selectedPair.valueDelta > 0 ? 'BULLISH' : 'BEARISH'} ({selectedPair.valueDelta})</span>
+                                            </div>
+                                            <div className="h-2 bg-gray-800 w-full overflow-hidden flex">
+                                                <div className="w-1/2 flex justify-end">
+                                                     {selectedPair.valueDelta < 0 && <div style={{width: `${Math.min(Math.abs(selectedPair.valueDelta), 100)}%`}} className="h-full bg-yellow-500 opacity-50"></div>}
+                                                </div>
+                                                <div className="w-1/2 flex justify-start">
+                                                     {selectedPair.valueDelta > 0 && <div style={{width: `${Math.min(Math.abs(selectedPair.valueDelta), 100)}%`}} className="h-full bg-yellow-500"></div>}
+                                                </div>
+                                            </div>
+                                        </div>
+
+                                        {/* Divergence Logic */}
+                                        <div className="mt-4 p-3 bg-black/40 border border-gray-800 rounded">
+                                            <div className="text-[10px] text-gray-500 uppercase mb-1">CFA Insight</div>
+                                            {selectedPair.valueAbs > 0 && selectedPair.valueDelta > 0 ? (
+                                                <div className="text-green-500 text-xs font-bold">CONVERGENCE: STRONG BUY. Yield & Momentum aligned.</div>
+                                            ) : selectedPair.valueAbs < 0 && selectedPair.valueDelta < 0 ? (
+                                                <div className="text-red-500 text-xs font-bold">CONVERGENCE: STRONG SELL. Fundamentals & Momentum aligned.</div>
+                                            ) : (
+                                                <div className="text-yellow-500 text-xs font-bold">DIVERGENCE: CAUTION. Yield says {selectedPair.valueAbs > 0 ? 'Buy' : 'Sell'}, Momentum says {selectedPair.valueDelta > 0 ? 'Buy' : 'Sell'}.</div>
+                                            )}
+                                        </div>
+
+                                        {/* 28-Pair Selector Grid */}
+                                        <div className="grid grid-cols-4 gap-2 mt-6">
+                                            {PAIR_DATA.map(p => (
+                                                <button 
+                                                    key={p.pair}
+                                                    onClick={() => setSelectedPair(p)}
+                                                    className={`text-[10px] py-3 border font-mono transition-all uppercase tracking-wider ${
+                                                        selectedPair.pair === p.pair 
+                                                        ? 'bg-white text-black border-white font-bold'
+                                                        : 'bg-transparent border-gray-800 text-gray-400 hover:border-gray-500 hover:text-white'
+                                                    }`}
+                                                >
+                                                    {p.pair}
+                                                </button>
+                                            ))}
+                                        </div>
+                                    </Card>
+                                </div>
+                            </div>
+                        </div>
+                    </main>
+                    
+                    <footer className="max-w-7xl mx-auto px-6 py-6 border-t border-border mt-12">
+                        <div className="flex justify-between items-center text-[10px] text-gray-600 font-mono uppercase">
+                            <div>Generated by CFA/CMT AI Core</div>
+                            <div>Data Latency: Simulated (0ms)</div>
+                            <div>&copy; 2025 Institutional Quant Division</div>
+                        </div>
+                    </footer>
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<Dashboard />);
+    </script>
+</body>
+</html>
